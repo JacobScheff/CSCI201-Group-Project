@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { api, saveSession, getSession } from './api';
+import { api, saveSession, getSession } from '../../../frontend/src/api.js';
 
 const response = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 

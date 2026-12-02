@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import App from './App.jsx';
+import App from '../../../frontend/src/App.jsx';
 import { FakeWebSocket } from './test/FakeWebSocket.js';
 
 const USER = { id: 1, username: 'tommy', email: 'tommy@usc.edu' };
@@ -160,8 +160,70 @@ describe('live game player screen', () => {
       me: { id: 'p1', name: 'Traveler', score: 750, rank: 1, submitted: true, selectedOptionIds: [11], points: 750 },
     }) });
     expect(screen.getByText('+750')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Correct answer!');
+    expect(screen.queryByText('Incorrect answer')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Saturn/ })).toHaveClass('answer-correct');
     expect(screen.getByRole('button', { name: /Mars/ })).toHaveClass('answer-wrong');
+  });
+
+  it('shows a submitted wrong answer with an X and explains the unchanged score', async () => {
+    const { serverSends, user } = joinGame();
+    serverSends({ type: 'QUESTION', state: gameState() });
+    await user.click(screen.getByRole('button', { name: /Mars/ }));
+    await user.click(screen.getByRole('button', { name: /Lock in answer/ }));
+    const reveal = gameState({ status: 'REVEAL', correctOptionIds: [11],
+      me: { ...gameState().me, submitted: true, selectedOptionIds: [12], points: 0, score: 750 } });
+    serverSends({ type: 'REVEAL', state: reveal });
+
+    const wrong = screen.getByRole('button', { name: /Mars/ });
+    expect(wrong).toHaveClass('answer-incorrect');
+    expect(wrong).toHaveTextContent('Your answer · Incorrect');
+    expect(wrong.querySelector('.lucide-circle-x')).toBeInTheDocument();
+    expect(wrong.querySelector('.lucide-circle-check-big')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Incorrect answer');
+    expect(screen.getByRole('status')).toHaveTextContent('+0 points this round');
+    expect(screen.getByRole('status')).toHaveTextContent('Your score stays at 750 points.');
+    expect(screen.getByRole('button', { name: /Saturn/ })).toHaveTextContent('Correct answer');
+
+    // A second wrong round must create fresh animation elements, even with reused option IDs.
+    const firstFeedback = screen.getByRole('status');
+    serverSends({ type: 'QUESTION', state: gameState({ questionIndex: 1 }) });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    serverSends({ type: 'REVEAL', state: { ...reveal, questionIndex: 1 } });
+    expect(screen.getByRole('status')).not.toBe(firstFeedback);
+    expect(screen.getByRole('button', { name: /Mars/ })).not.toBe(wrong);
+  });
+
+  it('does not call an unsubmitted local selection an incorrect answer', async () => {
+    const { serverSends, user } = joinGame();
+    serverSends({ type: 'QUESTION', state: gameState() });
+    await user.click(screen.getByRole('button', { name: /Mars/ }));
+    serverSends({ type: 'REVEAL', state: gameState({ status: 'REVEAL', correctOptionIds: [11],
+      me: { ...gameState().me, points: 0 } }) });
+    expect(screen.getByRole('status')).toHaveTextContent('No answer submitted');
+    expect(screen.getByRole('status')).toHaveTextContent('+0 points this round');
+    expect(screen.getByRole('button', { name: /Mars/ })).not.toHaveClass('selected', 'answer-incorrect');
+    expect(screen.queryByText('Your answer · Incorrect')).not.toBeInTheDocument();
+  });
+
+  it.each([{ selectedOptionIds: [11] }, { selectedOptionIds: [11, 12, 13] }])('explains exact-match multi-select scoring for $selectedOptionIds', ({ selectedOptionIds }) => {
+    const { serverSends } = joinGame();
+    serverSends({ type: 'REVEAL', state: gameState({ status: 'REVEAL', correctOptionIds: [11, 12],
+      question: { ...gameState().question, type: 'MULTI' },
+      me: { ...gameState().me, submitted: true, selectedOptionIds, points: 0 } }) });
+    expect(screen.getByRole('status')).toHaveTextContent('Incorrect answer');
+    expect(screen.getByRole('status')).toHaveTextContent('Select all correct answers and no others to earn points.');
+    expect(screen.getByRole('button', { name: /Mars/ })).toHaveClass('answer-correct');
+  });
+
+  it('keeps the host reveal focused on the room results', () => {
+    renderAt('/game/123456/host', { signedIn: true });
+    const socket = FakeWebSocket.latest();
+    act(() => socket.open());
+    act(() => socket.receive({ type: 'REVEAL', state: gameState({ status: 'REVEAL', correctOptionIds: [11], me: null, host: true }) }));
+    expect(screen.getByText('Here’s how things stand.')).toBeInTheDocument();
+    expect(screen.queryByText('Incorrect answer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Next question/ })).toBeInTheDocument();
   });
 
   it('UI-09: a server ERROR message is shown to the player', () => {
