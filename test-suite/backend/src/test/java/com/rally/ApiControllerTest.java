@@ -205,4 +205,10 @@ class ApiControllerTest extends SpringTestSupport {
         assertTrue(traversal.getStatusCode().is4xxClientError(), traversal.getStatusCode().toString());
         assertFalse(String.valueOf(traversal.getBody()).contains("spring.datasource"));
     }
+
+    @Test
+    @DisplayName("TIME-11: the application defaults to an 8-second reveal")
+    void defaultRevealLength() {
+        assertEquals(8000, games.revealMs);
+    }
 }

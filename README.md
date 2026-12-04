@@ -47,7 +47,7 @@ On Windows, `scripts/dev.ps1` automates these steps and downloads Maven to the i
 - Create, edit, and delete private quizzes; single choice, true/false, and exact-match multi-select; 2–4 options, 5–120 second timers, optional validated image uploads, and up to 50 questions.
 - Three example quizzes that are deep-copied into the member's private collection. Original examples cannot be edited.
 - Three concurrent games, 20 players each, unique six-digit codes, duplicate-name checks, late joining, and host-only start/reveal/advance/end controls.
-- Persistent WebSockets, authoritative monotonic server time, exactly one submission per player/question, per-game locks, and independent scheduled timers. Questions close on timeout, host reveal, or when all connected players answer. Results show for four seconds before advancing automatically.
+- Persistent WebSockets, authoritative monotonic server time, exactly one submission per player/question, per-game locks, and independent scheduled timers. Questions close on timeout, host reveal, or when all connected players answer. Results show with a visible countdown for `APP_REVEAL_SECONDS` (default 8, allowed 1–60) before advancing automatically; the host can advance sooner.
 - Correct answers earn `round(1000 × (1 − elapsed / (2 × limit)))`, clamped to 500–1,000 points. Incorrect, unanswered, and partially correct multi-select responses earn zero. Ties use cumulative response time, then join order. Missing answers count the full time limit for this tie-breaker.
 - Updated round leaderboards, a final top-three podium and top-five standings, and each player's own rank.
 - Host disconnect immediately terminates the game on connection close. Heartbeats detect silent connections within approximately 45–55 seconds. Unattached lobbies expire after one minute.
@@ -76,7 +76,7 @@ JUnit tests cover scoring, 60 concurrent submissions across independent games, t
 - `frontend/src/styles.css`: responsive visual system and mobile game controls.
 - `backend/src/main/java/com/rally/`: REST API, authentication, quiz service, game engine, WebSocket handler, history storage.
 - `backend/src/main/resources/schema.sql`: seven persistent tables, constraints, and indexes.
-- `backend/src/main/resources/application.properties`: database, origin, image, upload, and thread-pool configuration.
+- `backend/src/main/resources/application.properties`: database, origin, image, upload, results-screen timing, and thread-pool configuration.
 - `docker-compose.yml`: three-service deployment and persistent volumes.
 - `scripts/smoke-test.mjs`: real multiplayer integration/load check.
 

@@ -21,6 +21,7 @@ services:
       APP_JWT_SECRET: ${JWT_SECRET:-rally-local-development-secret-change-before-deploying}
       APP_ORIGINS: ${APP_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       APP_IMAGES: /app/images
+      APP_REVEAL_SECONDS: ${APP_REVEAL_SECONDS:-8}
     volumes:
       - images:/app/images
     depends_on:
