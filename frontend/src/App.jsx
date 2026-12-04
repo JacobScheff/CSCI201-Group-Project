@@ -10,7 +10,7 @@ const colors = ['coral', 'blue', 'gold', 'green'];
 const date = value => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 function Spinner() { return <div className="loading" role="status"><LoaderCircle className="spin" size={24} /><span>Getting things ready…</span></div>; }
 function ErrorBox({ error }) { return error ? <div className="error-box" role="alert"><CircleHelp size={18} />{error.message || error}</div> : null; }
-function Button({ children, busy, className = '', ...props }) { return <button className={`button ${className}`} disabled={busy || props.disabled} {...props}>{busy ? <LoaderCircle size={17} className="spin" /> : null}{children}</button>; }
+function Button({ children, busy, disabled, className = '', ...props }) { return <button className={`button ${className}`} {...props} disabled={busy || disabled}>{busy ? <LoaderCircle size={17} className="spin" /> : null}{children}</button>; }
 const moods = ['Happy', 'Sad', 'Hype', 'Classical', 'Holiday', 'Chill'];
 function MusicPicker() {
   const audio = useRef(null);
@@ -248,7 +248,7 @@ function LiveGame() {
   const isHost = role === 'host';
   useEffect(() => {
     let cancelled = false;
-    setError(null); setState(null); setConnected(false);
+    setError(null); setState(null); setConnected(false); setSending(false); setSelection([]);
     let credentials;
     try { credentials = JSON.parse(sessionStorage.getItem(`rally.join.${code}`)); } catch {}
     if (!isHost && !credentials) { navigate('/join', { replace: true }); return; }
@@ -260,7 +260,11 @@ function LiveGame() {
       if (cancelled) return;
       const message = JSON.parse(event.data);
       if (message.type === 'ERROR') { setError(message.message); setSending(false); return; }
-      if (message.state) { offset.current = message.state.serverNow - Date.now(); setState(message.state); setSending(false); }
+      if (message.state) {
+        offset.current = message.state.serverNow - Date.now(); setState(message.state);
+        // Other players' answer-count updates do not acknowledge our pending answer.
+        if (message.state.me?.submitted || message.state.status !== 'QUESTION') setSending(false);
+      }
     };
     ws.onerror = () => { if (!cancelled) setError('Unable to connect to the game. Check that the server is running.'); };
     ws.onclose = () => { if (!cancelled) setConnected(false); };
@@ -270,8 +274,8 @@ function LiveGame() {
   useEffect(() => { setSelection([]); setSending(false); setError(null); }, [state?.questionIndex]);
   useEffect(() => { const interval = setInterval(() => setNow(Date.now()), 100); return () => clearInterval(interval); }, []);
   const send = (type, extra = {}) => {
-    if (socket.current?.readyState !== WebSocket.OPEN) { setError('Your connection was lost. Rejoin to continue.'); return; }
-    setError(null); socket.current.send(JSON.stringify({ type, questionIndex: state?.questionIndex, ...extra }));
+    if (socket.current?.readyState !== WebSocket.OPEN) { setError('Your connection was lost. Rejoin to continue.'); setSending(false); return; }
+    setError(null); socket.current.send(JSON.stringify({ type, questionIndex: state?.questionIndex, ...(type === 'NEXT' ? { expectedStatus: state?.status } : {}), ...extra }));
   };
   const answer = () => { setSending(true); send('ANSWER', { optionIds: selection }); };
   const choose = id => { if (state.me?.submitted || sending || seconds === 0) return; setSelection(old => state.question.type === 'MULTI' ? old.includes(id) ? old.filter(x => x !== id) : [...old, id] : [id]); };

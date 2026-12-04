@@ -110,6 +110,22 @@ describe('quiz editor', () => {
     expect(fetch.mock.calls.some(([url, options]) => url === '/api/quizzes' && options?.method === 'POST')).toBe(false);
   });
 
+  it('disables Save quiz while the save request is pending', async () => {
+    const { user, fetch } = renderAt('/quizzes/new', { signedIn: true });
+    await user.type(screen.getByLabelText('Quiz title'), 'Save once');
+    await user.type(screen.getByLabelText('Your question'), 'Which answer?');
+    for (let i = 1; i <= 4; i++) await user.type(screen.getByLabelText(`Answer choice ${i}`), `Choice ${i}`);
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const save = screen.getByRole('button', { name: /Save quiz/ });
+    await user.click(save);
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(fetch.mock.calls.filter(([url, options]) => url === '/api/quizzes' && options?.method === 'POST')).toHaveLength(1);
+    await act(async () => finish(response(500, { message: 'Try again.' })));
+    expect(save).toBeEnabled();
+  });
+
   it('IMG-10: an image over 5 MB is rejected before uploading', async () => {
     const { container, fetch } = renderAt('/quizzes/new', { signedIn: true });
     const input = container.querySelector('input[type="file"]');
@@ -138,6 +154,31 @@ describe('live game player screen', () => {
 
     serverSends({ type: 'ANSWER_ACK', accepted: true, state: gameState({ me: { ...gameState().me, submitted: true, selectedOptionIds: [11] } }) });
     expect(screen.getByText('Locked in. Fingers crossed.')).toBeInTheDocument();
+  });
+
+  it('keeps an answer pending through other players’ updates until acknowledged', async () => {
+    const { socket, serverSends, user } = joinGame();
+    serverSends({ type: 'QUESTION', state: gameState() });
+    await user.click(screen.getByRole('button', { name: /Mars/ }));
+    const submit = screen.getByRole('button', { name: /Lock in answer/ });
+    await user.click(submit);
+    expect(submit).toBeDisabled();
+    serverSends({ type: 'ANSWER_COUNT', state: gameState({ answerCount: 1 }) });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Saturn/ })).toBeDisabled();
+    await user.click(submit);
+    expect(socket.sent.filter(message => message.type === 'ANSWER')).toHaveLength(1);
+    serverSends({ type: 'ERROR', message: 'Please try again.' });
+    expect(submit).toBeEnabled();
+  });
+
+  it('tags host reveal clicks with the phase they came from so delayed clicks cannot skip results', async () => {
+    const { user } = renderAt('/game/123456/host', { signedIn: true });
+    const socket = FakeWebSocket.latest();
+    act(() => socket.open());
+    act(() => socket.receive({ type: 'QUESTION', state: gameState({ me: null, host: true }) }));
+    await user.click(screen.getByRole('button', { name: /Reveal answers/ }));
+    expect(socket.sent.at(-1)).toEqual({ type: 'NEXT', questionIndex: 0, expectedStatus: 'QUESTION' });
   });
 
   it('UI-07: MULTI answers toggle on and off before being sent', async () => {

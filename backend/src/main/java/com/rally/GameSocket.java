@@ -39,7 +39,7 @@ public class GameSocket extends TextWebSocketHandler {
                     var ids=new HashSet<Long>();
                     var options=body.path("optionIds");
                     if(options.isArray()) for(var option:options) { if(!option.isIntegralNumber()||!option.canConvertToLong()) throw ApiException.bad("Invalid answer option."); ids.add(option.asLong()); }
-                    game.command(socket,type,body.path("questionIndex").asInt(-1),ids);
+                    game.command(socket,type,body.path("questionIndex").asInt(-1),ids,body.path("expectedStatus").asText(null));
                 }
             }
         } catch(ApiException e) { error(connection.socket(),e); }

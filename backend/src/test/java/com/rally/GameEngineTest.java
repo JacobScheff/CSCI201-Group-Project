@@ -37,6 +37,33 @@ class GameEngineTest {
         assertEquals(0,ScoreCalculator.score(Set.of(1L,2L),Set.of(1L),0,20000));
         assertEquals(0,ScoreCalculator.score(Set.of(1L),Set.of(1L,2L),0,20000));
     }
+    @Test void delayedRevealCommandsDoNotSkipResultsOrDoubleScore() throws Exception {
+        var game=manager.create(1,new User(1,"host","host@example.com"));
+        var host=socket(); game.connectHost(host,new User(1,"host","host@example.com"));
+        var player=socket(); game.join(player,"Player",null);
+        game.join(socket(),"Still thinking",null);
+        game.command(host,"START",-1,Set.of());
+        game.command(player,"ANSWER",0,Set.of(1L));
+        var handler=new GameSocket(manager,mock(AuthService.class),manager.json);
+        handler.connections.put(host.getId(),new GameSocket.Connection(host,game));
+        var reveal=new org.springframework.web.socket.TextMessage("{\"type\":\"NEXT\",\"questionIndex\":0,\"expectedStatus\":\"QUESTION\"}");
+
+        handler.handleTextMessage(host,reveal);
+        assertEquals("REVEAL",game.phase);
+        int score=game.playerFor(player).score;
+        assertTrue(score>=500);
+        handler.handleTextMessage(host,reveal);
+        assertEquals("REVEAL",game.phase,"A duplicate or delayed reveal click must not skip the results");
+        assertEquals(score,game.playerFor(player).score,"The round is scored once");
+
+        var advance=new org.springframework.web.socket.TextMessage("{\"type\":\"NEXT\",\"questionIndex\":0,\"expectedStatus\":\"REVEAL\"}");
+        handler.handleTextMessage(host,advance);
+        assertEquals("QUESTION",game.phase);
+        assertEquals(1,game.index);
+        handler.handleTextMessage(host,advance);
+        assertEquals(1,game.index,"A stale advance cannot affect the next round");
+        assertEquals(score,game.playerFor(player).score);
+    }
     @Test void sixtyConcurrentSubmissionsStayInTheirOwnGames() throws Exception {
         var games=new ArrayList<GameSession>();
         var hosts=new ArrayList<WebSocketSession>();
