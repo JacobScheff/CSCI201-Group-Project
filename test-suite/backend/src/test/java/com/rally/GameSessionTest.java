@@ -608,6 +608,53 @@ class GameSessionTest extends GameTestSupport {
             assertEquals(1, (int) locked(game, () -> game.index), "question 1 was not skipped");
             assertEquals("QUESTION", phase(game));
         }
+
+        @Test
+        @DisplayName("TIME-08: the reveal length follows the configured app.reveal-seconds")
+        void configuredRevealLength() throws Exception {
+            manager.stop();
+            manager = new GameManager(quizzes, history, json, 1);
+            GameSession game = newGame();
+            WebSocketSession host = connectHost(game);
+            WebSocketSession player = guest(game, "Player");
+            game.command(host, "START", -1, Set.of());
+
+            answer(game, player, 0, 11L);
+            long revealedAt = System.currentTimeMillis();
+            waitUntil(() -> locked(game, () -> game.phase.equals("QUESTION") && game.index == 1), 3000, "automatic advance");
+            long waited = System.currentTimeMillis() - revealedAt;
+            assertTrue(waited >= 900 && waited < 2500, "the reveal lasts about 1 second, took " + waited + " ms");
+        }
+
+        @Test
+        @DisplayName("TIME-09: the reveal tells every screen when the next question starts")
+        void revealAnnouncesNextQuestion() {
+            GameSession game = newGame();
+            WebSocketSession host = connectHost(game);
+            WebSocketSession player = guest(game, "Player");
+            game.command(host, "START", -1, Set.of());
+            assertTrue(last(player, "QUESTION").path("state").path("nextAt").isMissingNode(), "no reveal countdown while answering");
+
+            long before = System.currentTimeMillis();
+            answer(game, player, 0, 11L);
+            long after = System.currentTimeMillis();
+            for (WebSocketSession socket : List.of(host, player)) {
+                JsonNode state = last(socket, "REVEAL").path("state");
+                long nextAt = state.path("nextAt").asLong();
+                assertEquals(REVEAL_SECONDS * 1000L, state.path("revealMs").asLong());
+                assertTrue(nextAt >= before + REVEAL_SECONDS * 1000L && nextAt <= after + REVEAL_SECONDS * 1000L, "nextAt is when the reveal timer fires");
+            }
+
+            game.command(host, "NEXT", 0, Set.of());
+            assertTrue(last(player, "QUESTION").path("state").path("nextAt").isMissingNode(), "the countdown is cleared on the next question");
+        }
+
+        @Test
+        @DisplayName("TIME-10: a reveal length outside 1 to 60 seconds is rejected at startup")
+        void rejectsInvalidRevealLength() {
+            assertThrows(IllegalArgumentException.class, () -> new GameManager(quizzes, history, json, 0));
+            assertThrows(IllegalArgumentException.class, () -> new GameManager(quizzes, history, json, 61));
+        }
     }
 
     // =====================================================================================

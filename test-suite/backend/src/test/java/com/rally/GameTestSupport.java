@@ -26,6 +26,7 @@ import static org.mockito.Mockito.*;
  */
 abstract class GameTestSupport {
     static final ObjectMapper MAPPER = new ObjectMapper();
+    static final int REVEAL_SECONDS = 4;
 
     final User hostUser = new User(1, "host", "host@example.com");
     final User alice = new User(2, "alice", "alice@example.com");
@@ -42,7 +43,7 @@ abstract class GameTestSupport {
         history = mock(GameHistoryService.class);
         when(history.save(any())).thenReturn(42L);
         json = new Json(MAPPER);
-        manager = new GameManager(quizzes, history, json);
+        manager = new GameManager(quizzes, history, json, REVEAL_SECONDS);
     }
 
     @AfterEach

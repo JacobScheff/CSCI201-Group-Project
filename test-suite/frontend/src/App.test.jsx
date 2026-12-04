@@ -267,6 +267,30 @@ describe('live game player screen', () => {
     expect(screen.getByRole('button', { name: /Next question/ })).toBeInTheDocument();
   });
 
+  it('TIME-12: the reveal counts down to the next question on the server clock', async () => {
+    const { container, serverSends } = joinGame();
+    const serverNow = Date.now() - 3000; // the browser clock runs 3 seconds fast
+    serverSends({ type: 'REVEAL', state: gameState({
+      status: 'REVEAL', correctOptionIds: [11], serverNow, nextAt: serverNow + 6000, revealMs: 8000,
+      me: { id: 'p1', name: 'Traveler', score: 750, rank: 1, submitted: true, selectedOptionIds: [11], points: 750 },
+    }) });
+    expect(await screen.findByText('Next question in 6s.')).toBeInTheDocument();
+    expect(container.querySelector('.timer-track > div').style.width).toBe('75%');
+  });
+
+  it('TIME-13: the last reveal counts down to the final results, then waits for the server', async () => {
+    const { serverSends } = joinGame();
+    const serverNow = Date.now();
+    const reveal = nextAt => ({ type: 'REVEAL', state: gameState({
+      status: 'REVEAL', questionIndex: 2, correctOptionIds: [11], serverNow, nextAt, revealMs: 8000,
+      me: { id: 'p1', name: 'Traveler', score: 0, rank: 1, submitted: false, selectedOptionIds: [], points: 0 },
+    }) });
+    serverSends(reveal(serverNow + 5000));
+    expect(await screen.findByText('Final results in 5s.')).toBeInTheDocument();
+    serverSends(reveal(serverNow - 100));
+    expect(await screen.findByText('Here it comes…')).toBeInTheDocument();
+  });
+
   it('UI-09: a server ERROR message is shown to the player', () => {
     const { serverSends } = joinGame();
     serverSends({ type: 'ERROR', code: 'NAME_TAKEN', message: 'That display name is already in this game.' });

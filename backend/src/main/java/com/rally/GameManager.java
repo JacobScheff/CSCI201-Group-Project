@@ -1,6 +1,7 @@
 package com.rally;
 
 import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import java.security.SecureRandom;
 import java.util.concurrent.*;
@@ -14,8 +15,10 @@ public class GameManager {
     final QuizService quizzes;
     final GameHistoryService history;
     final Json json;
-    public GameManager(QuizService quizzes,GameHistoryService history,Json json) {
-        this.quizzes=quizzes; this.history=history; this.json=json;
+    final long revealMs;
+    public GameManager(QuizService quizzes,GameHistoryService history,Json json,@Value("${app.reveal-seconds}") int revealSeconds) {
+        if(revealSeconds<1||revealSeconds>60) throw new IllegalArgumentException("app.reveal-seconds must be from 1 to 60.");
+        this.quizzes=quizzes; this.history=history; this.json=json; this.revealMs=revealSeconds*1000L;
         timers.scheduleAtFixedRate(()->games.values().forEach(GameSession::checkConnections),10,10,TimeUnit.SECONDS);
     }
     public synchronized GameSession create(long quizId,User host) {

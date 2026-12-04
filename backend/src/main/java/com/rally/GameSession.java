@@ -25,7 +25,7 @@ public class GameSession {
     WebSocketSession host;
     String phase="LOBBY",reason="";
     int index=-1;
-    long questionStartedNanos,deadline;
+    long questionStartedNanos,deadline,nextAt;
     Long historyId;
     ScheduledFuture<?> timer;
     boolean historySaved;
@@ -137,11 +137,12 @@ public class GameSession {
             if(answer!=null) { player.score+=answer.points(); player.totalResponseMs+=answer.responseMs(); }
             else player.totalResponseMs+=quiz.questions().get(index).timeLimitSec()*1000L;
         }
+        nextAt=System.currentTimeMillis()+manager.revealMs;
         broadcast("REVEAL");
         int closed=index;
         timer=manager.timers.schedule(()-> {
             lock.lock(); try { if(phase.equals("REVEAL")&&index==closed) nextQuestion(); } finally { lock.unlock(); }
-        },4,TimeUnit.SECONDS);
+        },manager.revealMs,TimeUnit.MILLISECONDS);
     }
     void finish(String status,String reason) {
         if(terminal()) return;
@@ -177,6 +178,7 @@ public class GameSession {
             var q=quiz.questions().get(index);
             state.put("question",row("text",q.text(),"type",q.type(),"imageUrl",q.imageUrl(),"timeLimitSec",q.timeLimitSec(),"options",q.options().stream().map(o->row("id",o.id(),"text",o.text())).toList()));
             if(!phase.equals("QUESTION")) state.put("correctOptionIds",q.options().stream().filter(Option::correct).map(Option::id).toList());
+            if(phase.equals("REVEAL")) { state.put("nextAt",nextAt); state.put("revealMs",manager.revealMs); }
         }
         var p=playerFor(socket);
         if(p!=null) {

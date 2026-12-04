@@ -17,7 +17,7 @@ class GameEngineTest {
         history=mock(GameHistoryService.class);
         when(history.save(any())).thenReturn(42L);
         var json=new Json(new com.fasterxml.jackson.databind.ObjectMapper());
-        manager=new GameManager(quizzes,history,json);
+        manager=new GameManager(quizzes,history,json,4);
         var options=List.of(new Option(1L,"Correct",true),new Option(2L,"Wrong",false));
         quiz=new Quiz(1L,"Race conditions","",false,List.of(new Question(1L,"First?","SINGLE",120,null,options),new Question(2L,"Second?","SINGLE",120,null,options)));
         when(quizzes.owned(anyLong(),anyLong())).thenReturn(quiz);
