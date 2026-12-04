@@ -109,8 +109,10 @@ public class GameSession {
         player.answers.put(index,new Answer(Set.copyOf(selected),elapsed,points));
         send(socket,row("type","ANSWER_ACK","accepted",true,"state",view(socket)));
         broadcast("ANSWER_COUNT");
-        if(players.values().stream().filter(p->p.socket!=null&&p.socket.isOpen()).allMatch(p->p.answers.containsKey(index))) closeQuestion(index);
+        if(allConnectedAnswered()) closeQuestion(index);
     }
+    boolean hasConnectedPlayer() { return players.values().stream().anyMatch(p->p.socket!=null&&p.socket.isOpen()); }
+    boolean allConnectedAnswered() { return players.values().stream().filter(p->p.socket!=null&&p.socket.isOpen()).allMatch(p->p.answers.containsKey(index)); }
     void nextQuestion() {
         if(timer!=null) timer.cancel(false);
         if(index+1>=quiz.questions().size()) { finish("COMPLETED",""); return; }
@@ -200,6 +202,7 @@ public class GameSession {
             p.socket=null;
             if(p.userId==null) players.remove(p.id);
             broadcast("LOBBY_UPDATE");
+            if(phase.equals("QUESTION")&&hasConnectedPlayer()&&allConnectedAnswered()) closeQuestion(index);
         } finally { lock.unlock(); }
     }
     public void checkConnections() {

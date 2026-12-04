@@ -87,7 +87,9 @@ class ApiControllerTest extends SpringTestSupport {
         assertError(get("/api/quizzes", null), 401, "UNAUTHORIZED");
         assertError(get("/api/quizzes", "Bearer abc"), 401, "UNAUTHORIZED");
         assertError(get("/api/quizzes", "Token xyz"), 401, "UNAUTHORIZED");
-        assertEquals(200, get("/api/quizzes", "Bearer " + token()).getStatusCode().value());
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token());
+        assertEquals(200, rest.exchange("/api/quizzes", HttpMethod.GET, new HttpEntity<>(headers), List.class).getStatusCode().value());
     }
 
     @Test

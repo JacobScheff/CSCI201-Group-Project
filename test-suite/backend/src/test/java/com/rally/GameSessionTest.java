@@ -780,6 +780,35 @@ class GameSessionTest extends GameTestSupport {
             verify(silent).close();
             assertEquals("LOBBY", game.phase, "the host is still connected, so the game continues");
         }
+
+        @Test
+        @DisplayName("DISC-08: when every player leaves mid-question, the question waits for the timer")
+        void everyPlayerLeaves() {
+            GameSession game = newGame();
+            WebSocketSession host = connectHost(game);
+            WebSocketSession leavingGuest = guest(game, "Guest");
+            WebSocketSession member = member(game, "Alice", alice);
+            game.command(host, "START", -1, Set.of());
+
+            drop(game, leavingGuest);
+            drop(game, member);
+            assertEquals("QUESTION", game.phase, "no one is left to answer, so a returning member can still answer");
+        }
+
+        @Test
+        @DisplayName("DISC-09: a member who leaves and rejoins mid-question can still answer and close it")
+        void memberRejoinsAndAnswers() {
+            GameSession game = newGame();
+            WebSocketSession host = connectHost(game);
+            WebSocketSession member = member(game, "Alice", alice);
+            game.command(host, "START", -1, Set.of());
+
+            drop(game, member);
+            assertEquals("QUESTION", game.phase);
+            WebSocketSession rejoined = member(game, "Alice", alice);
+            answer(game, rejoined, 0, 11L);
+            assertEquals("REVEAL", game.phase);
+        }
     }
 
     // =====================================================================================
