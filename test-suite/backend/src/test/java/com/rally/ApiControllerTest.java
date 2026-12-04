@@ -105,7 +105,7 @@ class ApiControllerTest extends SpringTestSupport {
             400, "INVALID_INPUT");
         String name = uniqueName("twice");
         Map<String, String> body = Map.of("username", name, "email", name + "@example.com", "password", PASSWORD);
-        assertEquals(200, postJson("/api/auth/register", body, null).getStatusCode().value());
+        assertEquals(201, postJson("/api/auth/register", body, null).getStatusCode().value());
         assertError(postJson("/api/auth/register", body, null), 409, "CONFLICT");
     }
 

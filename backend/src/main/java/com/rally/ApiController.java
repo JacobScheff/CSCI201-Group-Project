@@ -16,7 +16,7 @@ public class ApiController {
     final ImageStorage images;
     public ApiController(AuthService auth,QuizService quizzes,GameManager games,GameHistoryService history,ImageStorage images) { this.auth=auth;this.quizzes=quizzes;this.games=games;this.history=history;this.images=images; }
     @GetMapping("/health") public Object health() { return Map.of("status","ok"); }
-    @PostMapping("/auth/register") public Object register(@Valid @RequestBody Register body) { return auth.register(body); }
+    @PostMapping("/auth/register") @ResponseStatus(org.springframework.http.HttpStatus.CREATED) public Object register(@Valid @RequestBody Register body) { return auth.register(body); }
     @PostMapping("/auth/login") public Object login(@Valid @RequestBody Login body) { return auth.login(body); }
     @GetMapping("/auth/me") public Object me(@RequestHeader(value="Authorization",required=false) String token) { return auth.bearer(token); }
     @GetMapping("/quizzes") public Object quizzes(@RequestHeader(value="Authorization",required=false) String token) { return quizzes.list(auth.bearer(token).id()); }

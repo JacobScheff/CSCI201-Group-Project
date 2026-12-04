@@ -13,7 +13,7 @@ async function request(path, method = 'GET', body, token, expected = 200) {
   return data;
 }
 async function account(name) {
-  return request('/auth/register', 'POST', { username: `${name}_${suffix}`, email: `${name}_${suffix}@example.test`, password: 'Rally-test-password-2026' });
+  return request('/auth/register', 'POST', { username: `${name}_${suffix}`, email: `${name}_${suffix}@example.test`, password: 'Rally-test-password-2026' }, undefined, 201);
 }
 async function connect(code, hello) {
   const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/ws/game/${code}`);
