@@ -71,6 +71,9 @@ public class GameSession {
     }
     Player playerFor(WebSocketSession socket) { return players.values().stream().filter(p->p.socket==socket).findFirst().orElse(null); }
     public void command(WebSocketSession socket,String type,int questionIndex,Set<Long> optionIds) {
+        command(socket,type,questionIndex,optionIds,null);
+    }
+    public void command(WebSocketSession socket,String type,int questionIndex,Set<Long> optionIds,String expectedStatus) {
         lock.lock(); try {
             if(host!=socket&&playerFor(socket)==null) throw new ApiException(403,"NOT_JOINED","Join the game first.");
             touch(socket);
@@ -86,6 +89,7 @@ public class GameSession {
                 }
                 case "NEXT" -> {
                     if(questionIndex!=index) throw ApiException.bad("This question has already advanced.");
+                    if(expectedStatus!=null&&!phase.equals(expectedStatus)) throw ApiException.bad("The game has already moved to the next phase.");
                     if(phase.equals("QUESTION")) closeQuestion(index);
                     else if(phase.equals("REVEAL")) nextQuestion();
                     else throw ApiException.bad("Start the game first.");

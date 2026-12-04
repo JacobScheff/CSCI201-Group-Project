@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import App from './App.jsx';
+import App from '../../../frontend/src/App.jsx';
 import { FakeWebSocket } from './test/FakeWebSocket.js';
 
 const USER = { id: 1, username: 'tommy', email: 'tommy@usc.edu' };
@@ -110,6 +110,22 @@ describe('quiz editor', () => {
     expect(fetch.mock.calls.some(([url, options]) => url === '/api/quizzes' && options?.method === 'POST')).toBe(false);
   });
 
+  it('disables Save quiz while the save request is pending', async () => {
+    const { user, fetch } = renderAt('/quizzes/new', { signedIn: true });
+    await user.type(screen.getByLabelText('Quiz title'), 'Save once');
+    await user.type(screen.getByLabelText('Your question'), 'Which answer?');
+    for (let i = 1; i <= 4; i++) await user.type(screen.getByLabelText(`Answer choice ${i}`), `Choice ${i}`);
+    let finish;
+    fetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const save = screen.getByRole('button', { name: /Save quiz/ });
+    await user.click(save);
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(fetch.mock.calls.filter(([url, options]) => url === '/api/quizzes' && options?.method === 'POST')).toHaveLength(1);
+    await act(async () => finish(response(500, { message: 'Try again.' })));
+    expect(save).toBeEnabled();
+  });
+
   it('IMG-10: an image over 5 MB is rejected before uploading', async () => {
     const { container, fetch } = renderAt('/quizzes/new', { signedIn: true });
     const input = container.querySelector('input[type="file"]');
@@ -140,6 +156,31 @@ describe('live game player screen', () => {
     expect(screen.getByText('Locked in. Fingers crossed.')).toBeInTheDocument();
   });
 
+  it('keeps an answer pending through other players’ updates until acknowledged', async () => {
+    const { socket, serverSends, user } = joinGame();
+    serverSends({ type: 'QUESTION', state: gameState() });
+    await user.click(screen.getByRole('button', { name: /Mars/ }));
+    const submit = screen.getByRole('button', { name: /Lock in answer/ });
+    await user.click(submit);
+    expect(submit).toBeDisabled();
+    serverSends({ type: 'ANSWER_COUNT', state: gameState({ answerCount: 1 }) });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Saturn/ })).toBeDisabled();
+    await user.click(submit);
+    expect(socket.sent.filter(message => message.type === 'ANSWER')).toHaveLength(1);
+    serverSends({ type: 'ERROR', message: 'Please try again.' });
+    expect(submit).toBeEnabled();
+  });
+
+  it('tags host reveal clicks with the phase they came from so delayed clicks cannot skip results', async () => {
+    const { user } = renderAt('/game/123456/host', { signedIn: true });
+    const socket = FakeWebSocket.latest();
+    act(() => socket.open());
+    act(() => socket.receive({ type: 'QUESTION', state: gameState({ me: null, host: true }) }));
+    await user.click(screen.getByRole('button', { name: /Reveal answers/ }));
+    expect(socket.sent.at(-1)).toEqual({ type: 'NEXT', questionIndex: 0, expectedStatus: 'QUESTION' });
+  });
+
   it('UI-07: MULTI answers toggle on and off before being sent', async () => {
     const { socket, serverSends, user } = joinGame();
     const multi = gameState({ question: { ...gameState().question, type: 'MULTI', text: 'Which are mammals?',
@@ -160,8 +201,70 @@ describe('live game player screen', () => {
       me: { id: 'p1', name: 'Traveler', score: 750, rank: 1, submitted: true, selectedOptionIds: [11], points: 750 },
     }) });
     expect(screen.getByText('+750')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Correct answer!');
+    expect(screen.queryByText('Incorrect answer')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Saturn/ })).toHaveClass('answer-correct');
     expect(screen.getByRole('button', { name: /Mars/ })).toHaveClass('answer-wrong');
+  });
+
+  it('shows a submitted wrong answer with an X and explains the unchanged score', async () => {
+    const { serverSends, user } = joinGame();
+    serverSends({ type: 'QUESTION', state: gameState() });
+    await user.click(screen.getByRole('button', { name: /Mars/ }));
+    await user.click(screen.getByRole('button', { name: /Lock in answer/ }));
+    const reveal = gameState({ status: 'REVEAL', correctOptionIds: [11],
+      me: { ...gameState().me, submitted: true, selectedOptionIds: [12], points: 0, score: 750 } });
+    serverSends({ type: 'REVEAL', state: reveal });
+
+    const wrong = screen.getByRole('button', { name: /Mars/ });
+    expect(wrong).toHaveClass('answer-incorrect');
+    expect(wrong).toHaveTextContent('Your answer · Incorrect');
+    expect(wrong.querySelector('.lucide-circle-x')).toBeInTheDocument();
+    expect(wrong.querySelector('.lucide-circle-check-big')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('Incorrect answer');
+    expect(screen.getByRole('status')).toHaveTextContent('+0 points this round');
+    expect(screen.getByRole('status')).toHaveTextContent('Your score stays at 750 points.');
+    expect(screen.getByRole('button', { name: /Saturn/ })).toHaveTextContent('Correct answer');
+
+    // A second wrong round must create fresh animation elements, even with reused option IDs.
+    const firstFeedback = screen.getByRole('status');
+    serverSends({ type: 'QUESTION', state: gameState({ questionIndex: 1 }) });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    serverSends({ type: 'REVEAL', state: { ...reveal, questionIndex: 1 } });
+    expect(screen.getByRole('status')).not.toBe(firstFeedback);
+    expect(screen.getByRole('button', { name: /Mars/ })).not.toBe(wrong);
+  });
+
+  it('does not call an unsubmitted local selection an incorrect answer', async () => {
+    const { serverSends, user } = joinGame();
+    serverSends({ type: 'QUESTION', state: gameState() });
+    await user.click(screen.getByRole('button', { name: /Mars/ }));
+    serverSends({ type: 'REVEAL', state: gameState({ status: 'REVEAL', correctOptionIds: [11],
+      me: { ...gameState().me, points: 0 } }) });
+    expect(screen.getByRole('status')).toHaveTextContent('No answer submitted');
+    expect(screen.getByRole('status')).toHaveTextContent('+0 points this round');
+    expect(screen.getByRole('button', { name: /Mars/ })).not.toHaveClass('selected', 'answer-incorrect');
+    expect(screen.queryByText('Your answer · Incorrect')).not.toBeInTheDocument();
+  });
+
+  it.each([{ selectedOptionIds: [11] }, { selectedOptionIds: [11, 12, 13] }])('explains exact-match multi-select scoring for $selectedOptionIds', ({ selectedOptionIds }) => {
+    const { serverSends } = joinGame();
+    serverSends({ type: 'REVEAL', state: gameState({ status: 'REVEAL', correctOptionIds: [11, 12],
+      question: { ...gameState().question, type: 'MULTI' },
+      me: { ...gameState().me, submitted: true, selectedOptionIds, points: 0 } }) });
+    expect(screen.getByRole('status')).toHaveTextContent('Incorrect answer');
+    expect(screen.getByRole('status')).toHaveTextContent('Select all correct answers and no others to earn points.');
+    expect(screen.getByRole('button', { name: /Mars/ })).toHaveClass('answer-correct');
+  });
+
+  it('keeps the host reveal focused on the room results', () => {
+    renderAt('/game/123456/host', { signedIn: true });
+    const socket = FakeWebSocket.latest();
+    act(() => socket.open());
+    act(() => socket.receive({ type: 'REVEAL', state: gameState({ status: 'REVEAL', correctOptionIds: [11], me: null, host: true }) }));
+    expect(screen.getByText('Here’s how things stand.')).toBeInTheDocument();
+    expect(screen.queryByText('Incorrect answer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Next question/ })).toBeInTheDocument();
   });
 
   it('TIME-12: the reveal counts down to the next question on the server clock', async () => {
